@@ -1,0 +1,6 @@
+{
+  "name": "DKP DroidMaster Pro — APK Analyzer & Mobile Service Suite",
+  "description": "เครื่องมือช่างซ่อมมือถือระดับโปรสำหรับวิเคราะห์ไฟล์ Android APK ถอดรหัส Resources ตรวจสอบ AndroidManifest.xml สำรวจโค้ด Smali และเชื่อมต่อบอร์ด ESP32 (ISP/UART/JTAG) พร้อมระบบจัดการพาร์ติชันและปลดล็อกเครื่องแบบครบวงจร",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

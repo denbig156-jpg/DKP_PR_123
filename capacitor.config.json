@@ -1,0 +1,8 @@
+{
+  "appId": "com.dkp.droidmaster.pro",
+  "appName": "DKP DroidMaster Pro",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https"
+  }
+}
