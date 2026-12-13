@@ -1,6 +1,21 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192" width="192" height="192">
-  <rect width="192" height="192" rx="42" fill="#5a6675"/>
-  <rect x="58" y="32" width="76" height="128" rx="12" fill="none" stroke="#ffffff" stroke-width="10"/>
-  <line x1="84" y1="48" x2="108" y2="48" stroke="#ffffff" stroke-width="6" stroke-linecap="round"/>
-  <circle cx="96" cy="142" r="6" fill="#ffffff"/>
+  <defs>
+    <linearGradient id="bgMetalSm" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#2c3036"/>
+      <stop offset="50%" stop-color="#1b1e23"/>
+      <stop offset="100%" stop-color="#101215"/>
+    </linearGradient>
+    <linearGradient id="goldGradSm" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f7e199"/>
+      <stop offset="45%" stop-color="#d4af37"/>
+      <stop offset="100%" stop-color="#9e7823"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="176" height="176" rx="40" fill="url(#bgMetalSm)" stroke="url(#goldGradSm)" stroke-width="6"/>
+  <path d="M68 64 L80 52 L90 55 L84 61 L93 64 C97 53 106 45 134 39 C123 50 119 57 119 65 C111 61 103 62 98 69 C96 75 91 80 86 83 C87 75 85 69 79 66 L68 68 Z" fill="url(#goldGradSm)"/>
+  <text x="96" y="112" text-anchor="middle" font-family="Outfit, sans-serif" font-weight="800" font-size="50" letter-spacing="3" fill="url(#goldGradSm)">DKP</text>
+  <text x="96" y="138" text-anchor="middle" font-family="Outfit, sans-serif" font-weight="600" font-size="16" letter-spacing="4" fill="url(#goldGradSm)">ANDROID</text>
+  <path d="M77 173 C77 161 86 154 96 154 C106 154 115 161 115 173 Z" fill="url(#goldGradSm)"/>
+  <circle cx="89" cy="165" r="2.2" fill="#181a1e"/>
+  <circle cx="103" cy="165" r="2.2" fill="#181a1e"/>
 </svg>

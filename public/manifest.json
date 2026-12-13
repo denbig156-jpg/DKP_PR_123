@@ -1,24 +1,30 @@
 {
-  "name": "DKP DroidMaster Pro — APK Analyzer & Mobile Service Suite",
-  "short_name": "DKP DroidMaster",
-  "description": "เครื่องมือช่างซ่อมมือถือระดับโปรสำหรับวิเคราะห์ไฟล์ Android APK, สแกนสายตรง USB Type-C OTG, กู้บัญชี 3,501 รุ่น และเชื่อมบอร์ด ESP32",
+  "name": "DKP DroidMaster Pro — Android Service Suite",
+  "short_name": "DKP ANDROID",
+  "description": "เครื่องมือช่างซ่อมมือถือ Android ครบวงจร วิเคราะห์ไฟล์ APK/Smali สแกนและสั่งงานสายตรง USB Type-C OTG (Fastboot/BROM/EDL 9008) และเชื่อมบอร์ด ESP32",
   "start_url": "/",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#f1f4f7",
-  "theme_color": "#5a6675",
+  "background_color": "#141619",
+  "theme_color": "#1c1f24",
   "icons": [
     {
-      "src": "/icon-192.svg",
+      "src": "/assets/aistudio/1796950586814_0a0b2ae6.jpg",
+      "sizes": "512x512",
+      "type": "image/jpeg",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/aistudio/1796950586814_0a0b2ae6.jpg",
       "sizes": "192x192",
-      "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "type": "image/jpeg",
+      "purpose": "maskable"
     },
     {
       "src": "/icon-512.svg",
       "sizes": "512x512",
       "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "purpose": "any"
     }
   ]
 }

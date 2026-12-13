@@ -28,13 +28,32 @@ jobs:
           npm install --legacy-peer-deps
           npm run build
 
-      - name: Initialize Capacitor Android Native Wrapper & Compile Signed Debug APK
+      - name: Initialize Capacitor Android Native Wrapper & Inject DKP Dragon Launcher Icon
         run: |
           npm install --legacy-peer-deps @capacitor/core @capacitor/cli @capacitor/android
           if [ ! -d "android" ]; then
             npx cap add android
           fi
           npx cap sync android
+
+          # Replace default Capacitor icons with the real DKP ANDROID gold-dragon logo across all mipmap densities
+          LOGO_SRC="public/assets/aistudio/1796950586814_0a0b2ae6.jpg"
+          if [ -f "$LOGO_SRC" ]; then
+            python3 -c '
+import os, subprocess
+from pathlib import Path
+src = "public/assets/aistudio/1796950586814_0a0b2ae6.jpg"
+sizes = {"mipmap-mdpi": 48, "mipmap-hdpi": 72, "mipmap-xhdpi": 96, "mipmap-xxhdpi": 144, "mipmap-xxxhdpi": 192}
+for folder, sz in sizes.items():
+    out_dir = Path("android/app/src/main/res") / folder
+    out_dir.mkdir(parents=True, exist_ok=True)
+    for name in ["ic_launcher.png", "ic_launcher_round.png", "ic_launcher_foreground.png"]:
+        subprocess.run(["convert", src, "-resize", f"{sz}x{sz}!", str(out_dir / name)], check=False)
+' || true
+            # Remove adaptive icon XML overrides if ImageMagick generated crisp PNGs
+            rm -rf android/app/src/main/res/mipmap-anydpi-v26 || true
+          fi
+
           cd android
           chmod +x gradlew
           ./gradlew assembleDebug

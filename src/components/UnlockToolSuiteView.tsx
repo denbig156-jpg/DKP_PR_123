@@ -2,17 +2,20 @@ import React, { useState, useRef, useEffect } from 'react';
 import {
   Search,
   Terminal,
-  HardDrive,
-  CheckCircle2,
-  Cpu,
-  Smartphone,
-  ShieldAlert,
-  Play,
-  Layers
+  Usb,
+  Zap
 } from 'lucide-react';
 import { BRAND_CATALOG, PHONE_MODELS_DB, PhoneModelEntry } from '../data/phoneModels';
 import { INITIAL_PARTITIONS } from '../data/sampleApk';
 import { PartitionInfo } from '../types/apk';
+import { DkpLogoBadge } from './DkpLogoBadge';
+import {
+  RealUsbConnection,
+  requestAndOpenRealUsbDevice,
+  sendFastbootCommand,
+  executeRealMtkBromHandshake,
+  executeRealQualcommSaharaProbe
+} from '../utils/webUsbProtocols';
 
 interface UnlockToolSuiteViewProps {
   hardwareMode: string;
@@ -32,7 +35,10 @@ export const UnlockToolSuiteView: React.FC<UnlockToolSuiteViewProps> = ({
   );
   const [activeConnMode, setActiveConnMode] = useState<string>(selectedModel.connModes[0]);
   const [viewMode, setViewMode] = useState<'models_grid' | 'partitions' | 'apple_ramdisk'>('models_grid');
-  const [partitions, setPartitions] = useState<PartitionInfo[]>(INITIAL_PARTITIONS);
+  const [partitions] = useState<PartitionInfo[]>(INITIAL_PARTITIONS);
+
+  // Real WebUSB hardware connection state
+  const [realUsbConn, setRealUsbConn] = useState<RealUsbConnection | null>(null);
 
   // UnlockTool execution options
   const [autoReboot, setAutoReboot] = useState<boolean>(true);
@@ -47,9 +53,9 @@ export const UnlockToolSuiteView: React.FC<UnlockToolSuiteViewProps> = ({
     Array<{ text: string; color?: 'white' | 'green' | 'amber' | 'cyan' | 'red' }>
   >([
     { text: '======================================================================', color: 'cyan' },
-    { text: '  UnlockTool Supported Models & One-Click Service Engine v2026.09', color: 'cyan' },
-    { text: '  3,501 Devices across 31 Brands · OPPO / Samsung / Xiaomi / Apple A12-A13', color: 'white' },
-    { text: '  คลิกที่ปุ่มคำสั่งใต้ชื่อรุ่น (เช่น Erase FRP, Auth Flash, Skip PBL) เพื่อรันงานทันที!', color: 'amber' },
+    { text: '  DKP DroidMaster Pro — Android Service & Real WebUSB Console', color: 'cyan' },
+    { text: '  รองรับสายตรง OTG จริง (Fastboot / MTK BROM / Qualcomm EDL 9008)', color: 'green' },
+    { text: '  เสียบสาย USB แล้วกด "เชื่อมสายตรง OTG จริง" เพื่อส่งคำสั่งเข้าเครื่องจริงทันที', color: 'amber' },
     { text: '======================================================================', color: 'cyan' }
   ]);
 
@@ -63,7 +69,6 @@ export const UnlockToolSuiteView: React.FC<UnlockToolSuiteViewProps> = ({
   const currentBrandMeta =
     BRAND_CATALOG.find((b) => b.id === selectedBrand) || BRAND_CATALOG[0];
 
-  // Global search across all models when typing a search query, or filter by selectedBrand
   const filteredModels = PHONE_MODELS_DB.filter((m) => {
     const q = searchQuery.toLowerCase().trim();
     if (q) {
@@ -99,13 +104,96 @@ export const UnlockToolSuiteView: React.FC<UnlockToolSuiteViewProps> = ({
     appendConsole('[ABORT] หยุดการทำงานโดยผู้ใช้ (User Stopped Operation)', 'red');
   };
 
-  const executeOperationOnModel = (model: PhoneModelEntry, opName: string) => {
+  const handleConnectRealUsb = async () => {
+    try {
+      appendConsole('----------------------------------------------------------------------', 'cyan');
+      appendConsole('[REAL USB] กำลังขอสิทธิ์เชื่อมต่อพอร์ต USB จริงผ่านเบราว์เซอร์...', 'cyan');
+      const conn = await requestAndOpenRealUsbDevice();
+      setRealUsbConn(conn);
+      appendConsole(`[CONNECTED] ${conn.label} (Protocol: ${conn.protocol})`, 'green');
+
+      if (conn.protocol === 'FASTBOOT') {
+        const prod = await sendFastbootCommand(conn, 'getvar:product');
+        const unlocked = await sendFastbootCommand(conn, 'getvar:unlocked');
+        appendConsole(`[FASTBOOT] Product: ${prod.responseText || '-'} | Unlocked: ${unlocked.responseText || '-'}`, 'green');
+      } else if (conn.protocol === 'MTK_BROM') {
+        const res = await executeRealMtkBromHandshake(conn);
+        res.logs.forEach((l) => appendConsole(l, res.success ? 'green' : 'amber'));
+      } else if (conn.protocol === 'QUALCOMM_EDL') {
+        const res = await executeRealQualcommSaharaProbe(conn);
+        res.logs.forEach((l) => appendConsole(l, res.success ? 'green' : 'amber'));
+      }
+      onLog('UNLOCK', 'success', `เชื่อมต่อสายตรง WebUSB จริง: ${conn.label}`);
+    } catch (err) {
+      appendConsole(
+        `[USB INFO] ${err instanceof Error ? err.message : 'ยกเลิกการเชื่อมต่อ USB'}`,
+        'amber'
+      );
+    }
+  };
+
+  const executeOperationOnModel = async (model: PhoneModelEntry, opName: string) => {
     handleSelectModel(model);
     if (isRunning) return;
 
+    // REAL HARDWARE PATH: If a real WebUSB device is connected, dispatch actual USB packets!
+    if (realUsbConn) {
+      setIsRunning(true);
+      setProgress(25);
+      setCurrentTaskName(`[REAL USB] ${opName}`);
+      const t0 = performance.now();
+      const upperOp = opName.toUpperCase();
+
+      appendConsole('----------------------------------------------------------------------', 'cyan');
+      appendConsole(`[REAL HARDWARE] Target: ${realUsbConn.label} | Operation: ${opName}`, 'cyan');
+
+      try {
+        if (realUsbConn.protocol === 'FASTBOOT') {
+          let fbCmd = 'oem device-info';
+          if (upperOp.includes('FRP')) fbCmd = 'erase:frp';
+          else if (upperOp.includes('FACTORY') || upperOp.includes('FORMAT')) fbCmd = 'erase:userdata';
+          else if (upperOp.includes('UNLOCK')) fbCmd = 'flashing unlock';
+          else if (upperOp.includes('EFS')) fbCmd = 'erase:modemst1';
+
+          appendConsole(`[TX FASTBOOT] ${fbCmd}`, 'amber');
+          const res = await sendFastbootCommand(realUsbConn, fbCmd);
+          res.infoLines.forEach((line) => appendConsole(`  INFO: ${line}`, 'white'));
+          appendConsole(`[RX FASTBOOT] ${res.status} ${res.responseText}`, res.ok ? 'green' : 'red');
+
+          if (autoReboot && res.ok) {
+            const rb = await sendFastbootCommand(realUsbConn, 'reboot');
+            appendConsole(`[TX REBOOT] ${rb.status} ${rb.responseText}`, rb.ok ? 'green' : 'amber');
+          }
+        } else if (realUsbConn.protocol === 'MTK_BROM') {
+          const brom = await executeRealMtkBromHandshake(realUsbConn);
+          brom.logs.forEach((l) => appendConsole(l, brom.success ? 'green' : 'amber'));
+        } else if (realUsbConn.protocol === 'QUALCOMM_EDL') {
+          const sahara = await executeRealQualcommSaharaProbe(realUsbConn);
+          sahara.logs.forEach((l) => appendConsole(l, sahara.success ? 'green' : 'amber'));
+        } else {
+          appendConsole(
+            `[INFO] อุปกรณ์เชื่อมต่ออยู่ที่โหมด ${realUsbConn.protocol} (กรุณารีบูตเข้าโหมด Fastboot, BROM หรือ EDL 9008 เพื่อส่งคำสั่งระดับล่าง)`,
+            'amber'
+          );
+        }
+
+        const elapsed = ((performance.now() - t0) / 1000).toFixed(2);
+        appendConsole(`Real USB Elapsed : ${elapsed}s`, 'amber');
+        onLog('UNLOCK', 'success', `[REAL USB] ${opName} เสร็จสิ้น (${elapsed}s)`);
+      } catch (err) {
+        appendConsole(`[USB ERROR] ${err instanceof Error ? err.message : 'Transfer failed'}`, 'red');
+      } finally {
+        setProgress(100);
+        setIsRunning(false);
+        setCurrentTaskName(`[REAL USB] ${opName} — DONE`);
+      }
+      return;
+    }
+
+    // WALKTHROUGH / PREVIEW GUIDE PATH (when no physical USB device is attached yet)
     setIsRunning(true);
     setProgress(8);
-    setCurrentTaskName(`${model.name} — ${opName}`);
+    setCurrentTaskName(`[PREVIEW GUIDE] ${model.name} — ${opName}`);
     const startTime = performance.now();
 
     const upperOp = opName.toUpperCase();
@@ -115,37 +203,34 @@ export const UnlockToolSuiteView: React.FC<UnlockToolSuiteViewProps> = ({
 
     if (isApple) {
       specificSteps.push(
-        { text: `Checking PWND    : Found USBLiter8 (RP2350 USB-A) PWNED DFU Device... OK`, color: 'green' },
-        { text: `Booting Ramdisk  : Sending ${model.daOrLoader} (${model.soc})... OK`, color: 'green' },
-        { text: `Mounting Filesys : Mounting /mnt1 (System) & /mnt2 (Data NVMe)... OK`, color: 'white' },
-        { text: `Executing Action : [${opName}] on ${model.name} (${model.codename})... OK`, color: 'green' }
+        { text: `Checking PWND    : Requires USBLiter8 (RP2350 USB-A) PWNED DFU Device`, color: 'amber' },
+        { text: `Booting Ramdisk  : Profile ${model.daOrLoader} (${model.soc})`, color: 'white' },
+        { text: `Operation Guide  : [${opName}] on ${model.name} (${model.codename})`, color: 'green' }
       );
     } else if (upperOp.includes('FRP')) {
       specificSteps.push(
-        { text: `Searching GPT    : Located partition "frp" / "config" (1.00 MB)... OK`, color: 'white' },
-        { text: `Erasing FRP Lock : Wiping Google Account lock block at 0x000B800000... OK`, color: 'green' },
-        { text: `Updating Flags   : Setting user_setup_complete = 1... OK`, color: 'green' }
+        { text: `Target Partition : "frp" / "config" (1.00 MB @ 0x000B800000)`, color: 'white' },
+        { text: `Action Step      : Erase Google FRP lock block & reset setup flags`, color: 'green' }
       );
     } else if (upperOp.includes('SKIP PBL') || upperOp.includes('SNAP8GEN2')) {
       specificSteps.push(
-        { text: `Skip PBL Exploit : Bypassing Primary Bootloader VIP Auth check... OK`, color: 'amber' },
-        { text: `Firehose VIP     : Loading patched Snapdragon VIP programmer... OK`, color: 'green' },
-        { text: `Storage Access   : UFS 3.1 / 4.0 LUN0-LUN5 Unlocked for Read/Write... OK`, color: 'green' }
+        { text: `Skip PBL Auth    : Bypass Primary Bootloader VIP Auth check`, color: 'amber' },
+        { text: `Storage Access   : UFS 3.1 / 4.0 LUN0-LUN5 Programmer Ready`, color: 'green' }
       );
     } else if (upperOp.includes('DEMO')) {
       specificSteps.push(
-        { text: `Scanning OppoNV  : Found Demo/Showroom lock in reserve/oppo_custom... OK`, color: 'white' },
-        { text: `Removing Demo    : Clearing Demo mode flags & retail APK lock... OK`, color: 'green' }
+        { text: `Target Partition : reserve / oppo_custom Demo flag`, color: 'white' },
+        { text: `Action Step      : Remove Demo retail lock`, color: 'green' }
       );
     } else if (upperOp.includes('WIPE EFS') || upperOp.includes('BASEBAND')) {
       specificSteps.push(
-        { text: `Backing up NV    : Saved auto-backup of modemst1/modemst2/fsg... OK`, color: 'amber' },
-        { text: `Modem Operation  : Executing [${opName}] on ${model.soc}... OK`, color: 'green' }
+        { text: `Safety Backup    : Auto-backup modemst1 / modemst2 / fsg first`, color: 'amber' },
+        { text: `Modem Operation  : [${opName}] on ${model.soc}`, color: 'green' }
       );
     } else {
       specificSteps.push(
-        { text: `Reading GPT      : Partition table verified (${model.storageType})... OK`, color: 'white' },
-        { text: `Executing Task   : Running [${opName}] (${safeFormat ? 'Safe Format Mode' : 'Full Wipe'})... OK`, color: 'green' }
+        { text: `Storage Layout   : ${model.storageType} GPT Partition Table`, color: 'white' },
+        { text: `Action Step      : [${opName}] (${safeFormat ? 'Safe Format Mode' : 'Full Wipe'})`, color: 'green' }
       );
     }
 
@@ -154,27 +239,22 @@ export const UnlockToolSuiteView: React.FC<UnlockToolSuiteViewProps> = ({
       : activeConnMode === 'ESP32-ISP'
       ? `ESP32-S3 Direct ISP/UART (${hardwareMode})`
       : model.arch === 'QUALCOMM'
-      ? 'Qualcomm HS-USB QDLoader 9008 (COM14)'
+      ? 'Qualcomm HS-USB QDLoader 9008'
       : model.arch === 'MTK'
-      ? 'MediaTek USB Port_V1632 (COM8)'
-      : 'USB Diagnostic / Download Port (COM11)';
+      ? 'MediaTek USB Port (BROM/Preloader)'
+      : 'Android Fastboot / Download Mode';
 
     const sequence: Array<{ text: string; color?: 'white' | 'green' | 'amber' | 'cyan' | 'red' }> = [
       { text: `----------------------------------------------------------------------`, color: 'cyan' },
+      { text: `[GUIDE MODE] ยังไม่ได้เสียบสาย USB จริง — แสดงลำดับขั้นตอนสำหรับรุ่นนี้:`, color: 'amber' },
       { text: `Selected Device  : ${model.name} [${model.codename}]`, color: 'cyan' },
       { text: `Chipset / SoC    : ${model.soc} (${model.arch} · ${model.storageType})`, color: 'white' },
-      { text: `Operation        : ${opName}`, color: 'amber' },
-      { text: `Connecting Port  : ${portLabel}... OK`, color: 'green' },
+      { text: `Required Port    : ${portLabel}`, color: 'white' },
       ...(skipPblAuth && !isApple
-        ? [{ text: `Handshake Auth   : SLA / DAA / Skip PBL Auth Bypass... OK`, color: 'green' as const }]
-        : []),
-      ...(!isApple
-        ? [{ text: `Sending Loader   : ${model.daOrLoader}... OK`, color: 'green' as const }]
+        ? [{ text: `Auth Profile     : ${model.daOrLoader}`, color: 'white' as const }]
         : []),
       ...specificSteps,
-      ...(autoReboot
-        ? [{ text: `Rebooting Device : Normal Boot... OK`, color: 'green' as const }]
-        : [])
+      { text: `Tip              : กดปุ่ม "เชื่อมสายตรง OTG จริง" ด้านบนเมื่อเสียบมือถือเข้าโหมด Fastboot/BROM/9008`, color: 'amber' }
     ];
 
     timersRef.current.forEach((t) => window.clearTimeout(t));
@@ -187,59 +267,93 @@ export const UnlockToolSuiteView: React.FC<UnlockToolSuiteViewProps> = ({
 
         if (idx === sequence.length - 1) {
           const elapsed = ((performance.now() - startTime) / 1000).toFixed(2);
-          appendConsole(`Elapsed Time     : ${elapsed}s — ดำเนินการ [${opName}] สำเร็จ 100%!`, 'amber');
           setProgress(100);
           setIsRunning(false);
-          setCurrentTaskName(`${model.name}: ${opName} — DONE`);
-          onLog('UNLOCK', 'success', `[${model.name}] ${opName} สำเร็จ (${elapsed}s)`);
+          setCurrentTaskName(`[GUIDE] ${model.name}: ${opName}`);
+          onLog('UNLOCK', 'info', `[${model.name}] แสดงขั้นตอน ${opName} (${elapsed}s)`);
         }
-      }, (idx + 1) * 100);
+      }, (idx + 1) * 90);
       timersRef.current.push(t);
     });
   };
 
   return (
     <div className="space-y-5">
-      {/* TOP SUMMARY & SEARCH HEADER (Mirrored from UnlockTool Supported Models) */}
+      {/* TOP SUMMARY & SEARCH HEADER WITH DKP DRAGON LOGO + REAL WEBUSB BUTTON */}
       <div className="bg-slate-900 border border-slate-800 rounded-lg p-4 space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-800 pb-4">
-          <div className="space-y-1">
-            <h2 className="text-lg font-bold text-white tracking-tight">
-              UnlockTool Supported Models & One-Click Service Console
-            </h2>
-            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400 font-mono tabular-nums">
-              <span className="text-sky-400 font-semibold">3,501 devices</span>
-              <span>·</span>
-              <span className="text-emerald-400 font-semibold">31 brands</span>
-              <span>·</span>
-              <span>515 Samsung models</span>
-              <span>·</span>
-              <span>277 OPPO models</span>
-              <span>·</span>
-              <span>Apple A12/A13 Boot Ramdisk</span>
+          <div className="flex items-start gap-3">
+            <DkpLogoBadge size="md" />
+            <div className="space-y-1">
+              <h2 className="text-lg font-bold text-white tracking-tight">
+                DKP Android Service &amp; Supported Models Console
+              </h2>
+              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400 font-mono tabular-nums">
+                <span className="text-sky-400 font-semibold">31 brands</span>
+                <span>·</span>
+                <span className="text-emerald-400 font-semibold">{PHONE_MODELS_DB.length} โปรไฟล์พร้อมใช้</span>
+                <span>·</span>
+                <span>WebUSB Fastboot / BROM / EDL 9008</span>
+              </div>
             </div>
           </div>
 
-          {/* Global Instant Search Box */}
-          <div className="relative w-full lg:w-96">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="ค้นหารุ่น, รหัสเครื่อง หรือชิปเซ็ต เช่น Reno8, CPH2525, Snapdragon 695, Sagit..."
-              className="w-full pl-9 pr-16 py-2 bg-slate-950 border border-slate-700 rounded-lg text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-sky-400"
-            />
-            {searchQuery && (
-              <button
-                onClick={() => setSearchQuery('')}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] text-slate-400 hover:text-white"
-              >
-                ล้างค่า
-              </button>
-            )}
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              onClick={handleConnectRealUsb}
+              className="dkp-btn-gold inline-flex items-center gap-2 px-3.5 py-2 bg-[#1f242b] hover:bg-[#2d333d] text-[#f3d474] border border-[#d4af37]/70 text-xs font-bold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Usb className="w-4 h-4" />
+              <span>
+                {realUsbConn ? `เชื่อมต่อแล้ว: ${realUsbConn.protocol}` : 'เชื่อมสายตรง OTG จริง (WebUSB)'}
+              </span>
+            </button>
+
+            {/* Global Instant Search Box */}
+            <div className="relative w-full sm:w-72">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="ค้นหารุ่น/ชิป เช่น Reno8, A12, Snapdragon..."
+                className="w-full pl-9 pr-14 py-2 bg-slate-950 border border-slate-700 rounded-lg text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-sky-400"
+              />
+              {searchQuery && (
+                <button
+                  onClick={() => setSearchQuery('')}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] text-slate-400 hover:text-white"
+                >
+                  ล้างค่า
+                </button>
+              )}
+            </div>
           </div>
         </div>
+
+        {/* Real Connected Hardware Status Banner (if active) */}
+        {realUsbConn && (
+          <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-2 text-emerald-900 font-semibold">
+              <Zap className="w-4 h-4 text-emerald-600" />
+              <span>โหมดฮาร์ดแวร์จริงทำงานอยู่: {realUsbConn.label}</span>
+            </div>
+            <button
+              onClick={async () => {
+                try {
+                  await realUsbConn.device.close();
+                } catch {
+                  // ignore close error
+                }
+                setRealUsbConn(null);
+                appendConsole('[DISCONNECT] ตัดการเชื่อมต่อสายตรง WebUSB แล้ว', 'amber');
+              }}
+              className="px-2.5 py-1 bg-white border border-emerald-300 rounded text-emerald-800 font-semibold hover:bg-emerald-100 cursor-pointer"
+            >
+              ตัดการเชื่อมต่อ USB
+            </button>
+          </div>
+        )}
 
         {/* 31 Brands Filter Matrix */}
         <div className="space-y-2">

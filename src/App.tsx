@@ -5,15 +5,14 @@
 
 import React, { useState } from 'react';
 import {
-  Smartphone,
   ShieldAlert,
   FlaskConical,
-  MoreVertical,
   Upload
 } from 'lucide-react';
 import { SAMPLE_APKS } from './data/sampleApk';
 import { ParsedApkData, ServiceLogEntry } from './types/apk';
 import { parseUploadedApkFile } from './utils/apkParser';
+import { DkpLogoBadge } from './components/DkpLogoBadge';
 import { DkpDashboardView } from './components/DkpDashboardView';
 import { ApkAnalyzerView } from './components/ApkAnalyzerView';
 import { Esp32BridgeView } from './components/Esp32BridgeView';
@@ -35,7 +34,7 @@ export default function App() {
       timestamp: '08:10:00',
       module: 'SYSTEM',
       level: 'success',
-      message: 'DKP DroidMaster Pro พร้อมทำงาน — รองรับสแกนสายตรง USB Type-C OTG, กู้บัญชี 3,501 รุ่น และวิเคราะห์ APK'
+      message: 'DKP DroidMaster Pro พร้อมทำงาน — รองรับสายตรง WebUSB (Fastboot/BROM/EDL 9008), กู้บัญชี และวิเคราะห์ APK'
     }
   ]);
 
@@ -125,15 +124,13 @@ export default function App() {
       {/* DKP Style Top Header + Underline Tab Bar */}
       <header className="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-2xs">
         <div className="max-w-5xl mx-auto px-4 pt-3.5 pb-2 flex items-center justify-between gap-4">
-          {/* Left Brand Lockup matching screenshot */}
+          {/* Left Brand Lockup with DKP ANDROID Gold Dragon Emblem */}
           <button
             onClick={() => setActiveModule('dashboard')}
-            className="flex items-center gap-3 text-left cursor-pointer"
+            className="flex items-center gap-3 text-left cursor-pointer shrink-0"
           >
-            <div className="w-11 h-11 rounded-full bg-[#5a6675] flex items-center justify-center text-white shadow-xs shrink-0">
-              <Smartphone className="w-5 h-5" />
-            </div>
-            <span className="text-lg sm:text-xl font-extrabold tracking-wide text-[#5a6675] font-display uppercase">
+            <DkpLogoBadge size="md" />
+            <span className="text-lg sm:text-xl font-extrabold tracking-wide text-[#1f242b] font-display uppercase whitespace-nowrap">
               DKP DroidMaster Pro
             </span>
           </button>
@@ -260,9 +257,12 @@ export default function App() {
         <div className="fixed inset-0 bg-slate-900/60 flex items-center justify-center p-4 z-50">
           <div className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-4">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-              <h3 className="text-base font-bold text-slate-900">
-                วิธีติดตั้งแอป DKP DroidMaster Pro ลงมือถือ Android ให้ใช้งานได้ 100%
-              </h3>
+              <div className="flex items-center gap-3">
+                <DkpLogoBadge size="sm" />
+                <h3 className="text-base font-bold text-slate-900">
+                  ติดตั้งแอป DKP DroidMaster Pro ลงมือถือ Android
+                </h3>
+              </div>
               <button
                 onClick={() => setShowInstallGuideModal(false)}
                 className="text-slate-400 hover:text-slate-700 font-bold text-lg"
